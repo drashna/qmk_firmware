@@ -199,6 +199,9 @@ static void usb_event_cb(USBDriver *usbp, usbevent_t event) {
         case USB_EVENT_UNCONFIGURED:
             usb_event_queue_enqueue(event);
             chSysLockFromISR();
+            if (event == USB_EVENT_RESET) {
+                usb_device_state_set_protocol(USB_PROTOCOL_REPORT);
+            }
             for (int i = 0; i < USB_ENDPOINT_IN_COUNT; i++) {
                 if (event == USB_EVENT_SUSPEND) {
                     usb_endpoint_in_suspend_cb(&usb_endpoints_in[i]);
