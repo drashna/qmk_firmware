@@ -23,6 +23,18 @@ ifeq ($(strip $(NKRO_BOOT_COMPAT_ENABLE)), yes)
     endif
 endif
 
+# Ideally if both the digitizer and mouse are enabled, we
+# would like to have them on different endpoints. If they
+# are on the same endpoint, PTP compliant hosts will ignore
+# all mouse events once they have sent the input mode feature
+# report.
+ifeq ($(strip $(DIGITIZER_ENABLE)), yes)
+    MOUSE_SHARED_EP ?= no
+    DIGITIZER_SHARED_EP ?= yes
+else
+    MOUSE_SHARED_EP ?= yes
+endif
+
 ifeq ($(strip $(KEYBOARD_SHARED_EP)), yes)
     OPT_DEFS += -DKEYBOARD_SHARED_EP
     SHARED_EP_ENABLE = yes
@@ -30,6 +42,14 @@ ifeq ($(strip $(KEYBOARD_SHARED_EP)), yes)
     # you can't share kbd without sharing mouse;
     # that would be a very unexpected use case anyway
     MOUSE_SHARED_EP = yes
+	DIGITIZER_SHARED_EP = yes
+endif
+
+ifeq ($(strip $(MOUSE_SHARED_EP)), yes)
+    # With the current usb_descriptor.c code,
+    # you can't share kbd without sharing mouse;
+    # that would be a very unexpected use case anyway
+    DIGITIZER_SHARED_EP = yes
 endif
 
 ifeq ($(strip $(MOUSE_ENABLE)), yes)
@@ -87,14 +107,9 @@ ifeq ($(strip $(JOYSTICK_ENABLE)), yes)
     endif
 endif
 
-ifeq ($(strip $(DIGITIZER_SHARED_EP)), yes)
-    OPT_DEFS += -DDIGITIZER_SHARED_EP
-    SHARED_EP_ENABLE = yes
-endif
-
 ifeq ($(strip $(DIGITIZER_ENABLE)), yes)
     OPT_DEFS += -DDIGITIZER_ENABLE
-    ifeq ($(strip $(SHARED_EP_ENABLE)), yes)
+    ifeq ($(strip $(DIGITIZER_SHARED_EP)), yes)
         OPT_DEFS += -DDIGITIZER_SHARED_EP
         SHARED_EP_ENABLE = yes
     endif
