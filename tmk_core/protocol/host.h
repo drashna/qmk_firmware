@@ -51,6 +51,12 @@ void    host_raw_hid_send(uint8_t *data, uint8_t length);
 #ifdef NKRO_BOOT_COMPAT_ENABLE
 void host_keyboard_nkro_send(report_keyboard_nkro_t *report);
 #endif
+#ifdef JOYSTICK_ENABLE
+void host_joystick_send(joystick_t *joystick);
+#endif
+#ifdef XINPUT_ENABLE
+void host_xinput_send(report_xinput_t *xinput);
+#endif
 
 uint16_t host_last_system_usage(void);
 uint16_t host_last_consumer_usage(void);
