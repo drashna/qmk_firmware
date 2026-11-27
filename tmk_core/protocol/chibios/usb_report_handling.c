@@ -26,14 +26,16 @@ void usb_store_report(usb_report_t **reports, const uint8_t *data, size_t length
     memcpy((*reports)->data, data, length);
 }
 
-void usb_get_report(usb_report_t **reports, uint8_t report_id, usb_report_t *report) {
+bool usb_get_report(usb_report_t **reports, uint8_t report_id, usb_report_t *report) {
     (void)report_id;
     if (*reports == NULL) {
-        return;
+        return false;
     }
 
     report->length = (*reports)->length;
     memcpy(report->data, (*reports)->data, report->length);
+
+    return true;
 }
 
 void usb_reset_report(usb_report_t **reports) {
@@ -58,13 +60,15 @@ void usb_shared_store_report(usb_report_t **reports, const uint8_t *data, size_t
     memcpy(reports[report_id]->data, data, length);
 }
 
-void usb_shared_get_report(usb_report_t **reports, uint8_t report_id, usb_report_t *report) {
+bool usb_shared_get_report(usb_report_t **reports, uint8_t report_id, usb_report_t *report) {
     if (report_id > REPORT_ID_COUNT || reports[report_id] == NULL) {
-        return;
+        return false;
     }
 
     report->length = reports[report_id]->length;
     memcpy(report->data, reports[report_id]->data, report->length);
+
+    return true;
 }
 
 void usb_shared_reset_report(usb_report_t **reports) {
@@ -73,6 +77,8 @@ void usb_shared_reset_report(usb_report_t **reports) {
             continue;
         }
         memset(reports[i]->data, 0, reports[i]->length);
+        /* The reports of the shared endpoint start with their report ID. */
+        reports[i]->data[0]     = i;
         reports[i]->idle_rate   = 0;
         reports[i]->last_report = 0;
     }
@@ -108,7 +114,9 @@ bool usb_get_report_input(USBDriver *driver, usb_control_request_t *request) {
     report.data   = (uint8_t *)report_data;
     report.length = ARRAY_SIZE(report_data);
 
-    report_handler->get_report(report_handler->reports, report_id, &report);
+    if (!report_handler->get_report(report_handler->reports, report_id, &report)) {
+        return false;
+    }
 
     usbSetupTransfer(driver, (uint8_t *)report.data, report.length, NULL);
 
