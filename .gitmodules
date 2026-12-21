@@ -24,7 +24,7 @@
 [submodule "lib/lvgl"]
 	path = lib/lvgl
 	url = https://github.com/qmk/lvgl.git
-	branch = release/v8.2
+	branch = release/v9.6
 [submodule "keyboards/adafruit/rp2040_usb_host/lib/Pico-PIO-USB"]
 	path = keyboards/adafruit/rp2040_usb_host/lib/Pico-PIO-USB
 	url = https://github.com/sekigon-gonnoc/Pico-PIO-USB.git
