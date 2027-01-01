@@ -14,6 +14,9 @@ extern matrix_row_t raw_matrix[MATRIX_ROWS]; // raw values
 static matrix_row_t raw_matrix_right[MATRIX_COLS];
 
 #define MCP_ROWS_PER_HAND (MATRIX_ROWS / 2)
+#define LEFT_ALL_ROWS ((1 << MCP_ROWS_PER_HAND) - 1)
+#define RIGHT_ALL_COLS ((1 << MATRIX_COLS) - 1)
+#define LEFT_DRAIN_TIMEOUT_US 30
 #ifndef VOYAGER_I2C_TIMEOUT
 #    define VOYAGER_I2C_TIMEOUT 100
 #endif
@@ -22,11 +25,15 @@ static matrix_row_t raw_matrix_right[MATRIX_COLS];
 #    define IO_EXPANDER_OP_DELAY 500
 #endif
 
+static const pin_t left_row_pins[MCP_ROWS_PER_HAND] = {B10, B11, B12, B13, B14, B15};
+
 extern bool mcp23018_leds[2];
 extern bool is_launching;
 
 static uint16_t mcp23018_reset_loop;
 uint8_t         mcp23018_errors;
+// last values written to the expander ports, 0xFFFF forces a write
+static uint16_t mcp23018_outputs = 0xFFFF;
 
 bool io_expander_ready(void) {
     uint8_t tx;
@@ -52,6 +59,7 @@ void matrix_init_custom(void) {
     gpio_set_pin_input_low(B0);
 
     mcp23018_init(MCP23018_DEFAULT_ADDRESS);
+    mcp23018_outputs = 0xFFFF;
     mcp23018_errors += !mcp23018_set_config(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTA, 0b00000000);
     mcp23018_errors += !mcp23018_set_config(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTB, 0b00111111);
 
@@ -60,8 +68,113 @@ void matrix_init_custom(void) {
     }
 }
 
-bool matrix_scan_custom(matrix_row_t current_matrix[]) {
+static void select_left_rows(uint8_t rows) {
+    for (uint8_t row = 0; row < MCP_ROWS_PER_HAND; row++) {
+        gpio_write_pin(left_row_pins[row], rows & (1 << row));
+    }
+}
+
+static matrix_row_t read_left_cols(void) {
+    return ((gpio_read_pin(A0) << 0) | (gpio_read_pin(A1) << 1) | (gpio_read_pin(A2) << 2) | (gpio_read_pin(A3) << 3) | (gpio_read_pin(A6) << 4) | (gpio_read_pin(A7) << 5) | (gpio_read_pin(B0) << 6));
+}
+
+static matrix_row_t read_left_rows(uint8_t rows) {
+    select_left_rows(rows);
+    matrix_output_select_delay();
+    matrix_row_t data = read_left_cols();
+    select_left_rows(0);
+    // the pull-downs are slow to discharge the columns, so wait until they have
+    for (uint8_t i = 0; i < LEFT_DRAIN_TIMEOUT_US && read_left_cols(); i++) {
+        wait_us(1);
+    }
+    return data;
+}
+
+static void io_expander_op_delay(void) {
+    for (uint16_t i = 0; i < IO_EXPANDER_OP_DELAY; i++) {
+        __asm__("nop");
+    }
+}
+
+// The right hand is strobed by column, and also updates the expander LEDs
+static uint8_t read_right_cols(uint8_t cols) {
+    if (mcp23018_errors) {
+        return 0;
+    }
+
+    uint8_t  porta   = 0b01111111 & ~cols;
+    uint8_t  portb   = ((uint8_t)!mcp23018_leds[1] << 6) | ((uint8_t)!mcp23018_leds[0] << 7);
+    uint16_t outputs = porta | (portb << 8);
+    // skip the write if nothing changed, such as while no keys are pressed
+    if (outputs != mcp23018_outputs) {
+        if (!mcp23018_set_output_all(MCP23018_DEFAULT_ADDRESS, porta, portb)) {
+            mcp23018_errors++;
+            return 0;
+        }
+        mcp23018_outputs = outputs;
+    }
+
+    uint8_t rx;
+    io_expander_op_delay();
+    if (!mcp23018_readPins(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTB, &rx)) {
+        mcp23018_errors++;
+        return 0;
+    }
+    io_expander_op_delay();
+    return ~rx & 0b00111111;
+}
+
+// Reading line by line is slow, so these read all lines without a pressed key at
+// once, and only go through them one by one if that finds a key.
+static bool scan_left_hand(matrix_row_t current_matrix[]) {
+    uint8_t rows = 0;
+    for (uint8_t row = 0; row < MCP_ROWS_PER_HAND; row++) {
+        if (current_matrix[row]) {
+            rows |= 1 << row;
+        }
+    }
+    if (read_left_rows(LEFT_ALL_ROWS & ~rows)) {
+        rows = LEFT_ALL_ROWS;
+    }
+
     bool changed = false;
+    for (uint8_t row = 0; row < MCP_ROWS_PER_HAND; row++) {
+        if (rows & (1 << row)) {
+            matrix_row_t data = read_left_rows(1 << row);
+            if (current_matrix[row] != data) {
+                current_matrix[row] = data;
+                changed             = true;
+            }
+        }
+    }
+    return changed;
+}
+
+static bool scan_right_hand(void) {
+    uint8_t cols = 0;
+    for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+        if (raw_matrix_right[col]) {
+            cols |= 1 << col;
+        }
+    }
+    if (read_right_cols(RIGHT_ALL_COLS & ~cols)) {
+        cols = RIGHT_ALL_COLS;
+    }
+
+    bool changed = false;
+    for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+        if (cols & (1 << col)) {
+            uint8_t data = read_right_cols(1 << col);
+            if (raw_matrix_right[col] != data) {
+                raw_matrix_right[col] = data;
+                changed               = true;
+            }
+        }
+    }
+    return changed;
+}
+
+bool matrix_scan_custom(matrix_row_t current_matrix[]) {
     // Attempt to reset the mcp23018 if it's not initialized
     if (mcp23018_errors) {
         if (++mcp23018_reset_loop > 0x1FFF) {
@@ -73,100 +186,9 @@ bool matrix_scan_custom(matrix_row_t current_matrix[]) {
         }
     }
 
-    // Scanning left and right side of the keyboard for key presses.
     // Left side is scanned by reading the gpio pins directly, right side is scanned by reading the mcp23018 registers.
-
-    matrix_row_t data = 0;
-    for (uint8_t row = 0; row <= MCP_ROWS_PER_HAND; row++) {
-        // strobe row
-        switch (row) {
-            case 0:
-                gpio_write_pin_high(B10);
-                break;
-            case 1:
-                gpio_write_pin_high(B11);
-                break;
-            case 2:
-                gpio_write_pin_high(B12);
-                break;
-            case 3:
-                gpio_write_pin_high(B13);
-                break;
-            case 4:
-                gpio_write_pin_high(B14);
-                break;
-            case 5:
-                gpio_write_pin_high(B15);
-                break;
-            case 6:
-                break; // Left hand has 6 rows
-        }
-
-        // Selecting the row on the right side of the keyboard.
-        if (!mcp23018_errors) {
-            // select row
-            mcp23018_errors += !mcp23018_set_output(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTA, 0b01111111 & ~(1 << (row)));
-            mcp23018_errors += !mcp23018_set_output(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTB, ((uint8_t)!mcp23018_leds[1] << 6) | ((uint8_t)!mcp23018_leds[0] << 7));
-        }
-        // Reading the left side of the keyboard.
-        if (row < MCP_ROWS_PER_HAND) {
-            // i2c comm incur enough wait time
-            if (mcp23018_errors) {
-                // need wait to settle pin state
-                matrix_io_delay();
-            }
-            // read col data
-            data = ((gpio_read_pin(A0) << 0) | (gpio_read_pin(A1) << 1) | (gpio_read_pin(A2) << 2) | (gpio_read_pin(A3) << 3) | (gpio_read_pin(A6) << 4) | (gpio_read_pin(A7) << 5) | (gpio_read_pin(B0) << 6));
-            // unstrobe  row
-            switch (row) {
-                case 0:
-                    gpio_write_pin_low(B10);
-                    break;
-                case 1:
-                    gpio_write_pin_low(B11);
-                    break;
-                case 2:
-                    gpio_write_pin_low(B12);
-                    break;
-                case 3:
-                    gpio_write_pin_low(B13);
-                    break;
-                case 4:
-                    gpio_write_pin_low(B14);
-                    break;
-                case 5:
-                    gpio_write_pin_low(B15);
-                    break;
-                case 6:
-                    break;
-            }
-
-            if (current_matrix[row] != data) {
-                current_matrix[row] = data;
-                changed             = true;
-            }
-        }
-
-        // Reading the right side of the keyboard.
-        if (!mcp23018_errors) {
-            for (uint16_t i = 0; i < IO_EXPANDER_OP_DELAY; i++) {
-                __asm__("nop");
-            }
-            uint8_t rx;
-            mcp23018_errors += !mcp23018_readPins(MCP23018_DEFAULT_ADDRESS, mcp23018_PORTB, &rx);
-            data = ~(rx & 0b00111111);
-            for (uint16_t i = 0; i < IO_EXPANDER_OP_DELAY; i++) {
-                __asm__("nop");
-            }
-        } else {
-            data = 0;
-        }
-
-        if (raw_matrix_right[row] != data) {
-            raw_matrix_right[row] = data;
-            changed               = true;
-        }
-    }
+    bool changed = scan_left_hand(current_matrix);
+    changed |= scan_right_hand();
 
     for (uint8_t row = 0; row < MCP_ROWS_PER_HAND; row++) {
         current_matrix[11 - row] = 0;
