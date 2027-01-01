@@ -115,12 +115,12 @@ void update_wpm(uint16_t keycode) {
     }
 #if defined(WPM_ALLOW_COUNT_REGRESSION)
     uint8_t regress = wpm_regress_count(keycode);
-    if (regress) {
-        if (period_presses[current_period] >= INT16_MIN + regress) {
-            period_presses[current_period] -= regress;
-        } else {
-            period_presses[current_period] = INT16_MIN;
-        }
+    // Remove presses from the newest periods first, without going below zero
+    for (int i = 0; regress > 0 && i <= periods; i++) {
+        int16_t *count   = &period_presses[(current_period + MAX_PERIODS - i) % MAX_PERIODS];
+        uint8_t  removed = *count < regress ? *count : regress;
+        *count -= removed;
+        regress -= removed;
     }
 #endif
 }
@@ -129,9 +129,6 @@ void decay_wpm(void) {
     int32_t presses = period_presses[0];
     for (int i = 1; i <= periods; i++) {
         presses += period_presses[i];
-    }
-    if (presses < 0) {
-        presses = 0;
     }
     int32_t  elapsed  = timer_elapsed32(wpm_timer);
     uint32_t duration = (((periods)*PERIOD_DURATION) + elapsed);

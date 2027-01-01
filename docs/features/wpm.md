@@ -55,7 +55,7 @@ bool wpm_keycode_user(uint16_t keycode) {
 }
 ```
 
-Additionally, if `WPM_ALLOW_COUNT_REGRESSION` is defined, there is the `uint8_t wpm_regress_count(uint16_t keycode)` function that allows you to decrease the WPM. This is useful if you want to be able to penalize certain keycodes (or even combinations). 
+Additionally, if `WPM_ALLOW_COUNT_REGRESSION` is defined, there is the `uint8_t wpm_regress_count(uint16_t keycode)` function that allows you to decrease the WPM. This is useful if you want to be able to penalize certain keycodes (or even combinations). The returned number of keypresses is removed from the most recent samples first, and the count never goes below zero.
 
 ```c
 __attribute__((weak)) uint8_t wpm_regress_count(uint16_t keycode) {

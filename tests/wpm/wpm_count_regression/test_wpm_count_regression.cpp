@@ -49,12 +49,35 @@ TEST_F(WpmCountRegression, ControlBackspaceRemovesAWholeWord) {
     EXPECT_LE(get_current_wpm(), 37);
 }
 
-TEST_F(WpmCountRegression, DeletingMoreThanWasTypedReportsZero) {
+TEST_F(WpmCountRegression, DeletingMoreThanWasTypedDoesNotCountAgainstNewTyping) {
     TestDriver driver;
 
     type(3);
     type(10, KC_BACKSPACE);
     idle_for(10);
-
     EXPECT_EQ(get_current_wpm(), 0);
+
+    type(20);
+    idle_for(10);
+    EXPECT_GE(get_current_wpm(), 47);
+    EXPECT_LE(get_current_wpm(), 50);
+}
+
+TEST_F(WpmCountRegression, DeletesApplyToOlderKeypressesAndExpireWithThem) {
+    TestDriver driver;
+
+    type(20);
+    idle_for(2000);
+    type(2, C(KC_BACKSPACE));
+    idle_for(10);
+    // 10 presses
+    EXPECT_GE(get_current_wpm(), 23);
+    EXPECT_LE(get_current_wpm(), 25);
+
+    // The typing is now older than the sample window, but the deletes are not
+    idle_for(3500);
+    type(20);
+    idle_for(10);
+    EXPECT_GE(get_current_wpm(), 47);
+    EXPECT_LE(get_current_wpm(), 50);
 }
