@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #if defined(RGB_MATRIX_AW20216S)
 #    include "aw20216s.h"
@@ -49,6 +50,8 @@ typedef struct {
     void (*flush)(void);
     /* Optional: toggle the chain's VCC-enable rail. NULL when not supported. */
     void (*set_power)(bool on);
+    /* Optional. Flush a small part of the buffered changes, so that the matrix can be scanned in between. Returns false at the end of each pass over the buffers. */
+    bool (*flush_partial)(void);
 } rgb_matrix_driver_t;
 
 extern const rgb_matrix_driver_t rgb_matrix_driver;
