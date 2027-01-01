@@ -135,7 +135,7 @@ void decay_wpm(void) {
     }
     int32_t  elapsed  = timer_elapsed32(wpm_timer);
     uint32_t duration = (((periods)*PERIOD_DURATION) + elapsed);
-    int32_t  wpm_now  = (60000 * presses) / (duration * WPM_ESTIMATED_WORD_SIZE);
+    int32_t  wpm_now  = duration > 0 ? (60000 * presses) / (duration * WPM_ESTIMATED_WORD_SIZE) : 0;
 
     if (wpm_now < 0) // set some reasonable WPM measurement limits
         wpm_now = 0;
