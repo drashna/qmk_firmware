@@ -70,6 +70,39 @@ TEST_F(Wpm, ReportedValueRisesGradually) {
     EXPECT_LE(get_current_wpm(), 126);
 }
 
+TEST_F(Wpm, ReportedValueNeverJumps) {
+    TestDriver driver;
+
+    type(50);
+    int previous = get_current_wpm();
+    for (int i = 0; i < 6000; i++) {
+        idle_for(1);
+        int wpm = get_current_wpm();
+        ASSERT_LE(std::abs(wpm - previous), 3) << "after " << i << "ms, from " << previous << " to " << wpm;
+        previous = wpm;
+    }
+
+    EXPECT_EQ(previous, 0);
+}
+
+TEST_F(Wpm, SettlesWhenUpdatesAreFurtherApartThanTheSmoothingTime) {
+    type(50);
+    for (int i = 0; i < 5; i++) {
+        advance_time(150);
+        decay_wpm();
+    }
+    // Periods only rotate every 300ms at this rate, so the buffer covers up to
+    // 5100ms and takes 7500ms to empty.
+    EXPECT_GE(get_current_wpm(), 117);
+    EXPECT_LE(get_current_wpm(), 126);
+
+    for (int i = 0; i < 60; i++) {
+        advance_time(150);
+        decay_wpm();
+    }
+    EXPECT_EQ(get_current_wpm(), 0);
+}
+
 TEST_F(Wpm, IsCappedAt240) {
     TestDriver driver;
 

@@ -173,8 +173,9 @@ void decay_wpm(void) {
     int32_t latency = timer_elapsed32(smoothing_timer);
     if (latency > LATENCY) {
         smoothing_timer = timer_read32();
-        prev_wpm        = current_wpm;
+        prev_wpm        = next_wpm;
         next_wpm        = wpm_now;
+        latency         = 0;
     }
 
     current_wpm = prev_wpm + (latency * ((int)next_wpm - (int)prev_wpm) / LATENCY);
